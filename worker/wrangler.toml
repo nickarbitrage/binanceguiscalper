@@ -1,0 +1,31 @@
+# Cloudflare Worker config for rascor license server.
+#
+# DEPLOYMENT (one time):
+#   1. npm install -g wrangler
+#   2. wrangler login
+#   3. wrangler d1 create rascor-licenses
+#      → copy the printed `database_id = "..."` and paste it below.
+#   4. wrangler d1 execute rascor-licenses --remote --file=./schema.sql
+#   5. wrangler secret put ADMIN_TOKEN
+#      → paste any long random string (this protects /admin/* endpoints).
+#   6. wrangler deploy
+#      → prints "Published rascor-license (...) to https://<name>.workers.dev"
+#
+# UPDATES:
+#   wrangler deploy
+
+name = "rascor-license"
+main = "src/index.js"
+compatibility_date = "2024-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "rascor-licenses"
+database_id = "PUT_YOUR_DATABASE_ID_HERE"
+
+# Default code lifetime for daily codes — 24 hours from activation.
+# Override per-code via admin endpoint.
+[vars]
+DAILY_TTL_SECONDS = "86400"
+# Public license server name shown in error messages.
+SERVICE_NAME = "rascor-license"

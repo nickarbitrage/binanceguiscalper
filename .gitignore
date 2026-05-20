@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# IDE
+.vscode/
+.idea/
+
+# Config
+settings.json
+.env
+*.key
+api_keys.json
+secrets_*.py
+
+# Data (generated at runtime)
+data/behavioral/
+scalpbot/data/behavioral/
+
+# Testing
+.pytest_cache/
+.ruff_cache/
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
