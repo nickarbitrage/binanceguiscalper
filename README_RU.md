@@ -1,61 +1,94 @@
-# rascor — установка и запуск (Windows)
+# binscalpgui — Binance Breakout Scalper + MEXC Arb Bot
+
+Монорепозиторий с двумя независимыми торговыми ботами на PyQt6:
+
+1. **scalpbot** — скальпинг-бот на Binance Futures с адаптивным интеллектом
+2. **rascor** — арбитраж MEXC/Binance (legacy)
+
+---
+
+## scalpbot — Pre-Breakout Acceleration Scalping Engine
+
+Слушает WebSocket-каналы Binance Futures (bookTicker, aggTrade, kline_5m, depth@100ms) и детектит breakouts используя модель персистентного давления, повторные атаки на хай, reclaim, grind, абсорбцию.
+
+### Архитектура
+
+```
+Feeds (WS) → Processors (Delta, Tape, Liquidity, Orderbook)
+           → HighPressureTracker (модель давления 0-100)
+           → Adaptive Intelligence Pipeline
+           → Entry Decision → ExecutionEngine → Position Management
+```
+
+### Адаптивный пайплайн
+
+| Модуль | Назначение |
+|--------|-----------|
+| **HighPressureTracker** | Модель персистентного давления, momentum floor, фазовая гистерезис |
+| **AdaptiveConfidenceModel** | 11-фичевая взвешенная уверенность (0-100) с обучением на исходах |
+| **PressureEvolutionAnalyzer** | 5 трендов (strengthening/weakening/exhaustion/etc.) |
+| **LiveBehavioralScorer** | EMA-сглаженный непрерывный скор |
+| **FalseBreakoutSuppression** | 6 паттернов ложных пробоев с активным подавлением |
+| **SetupQualityPredictor** | Вероятностная оценка качества сетапа перед входом |
+| **HistoricalSimilarityEngine** | DTW + косинус + LCS поиск похожих сетапов |
+| **PatternMemory** | Библиотека архетипов с aging |
+
+### Логика входа
+
+```
+adjusted_confidence >= 55 AND trap < 60 AND quality >= 35
+AND trend not weakening AND state in (ready, candidate)
+```
+
+При P≥80 и att≥5 качество снижается до 20; при P≥90 trap-порог поднимается до 70.
+
+### Риск
+
+- Фиксированный объём или риск-% на сделку
+- Tick-based stop-loss + trailing
+- Частичный TP (30%@2xRR, 30%@4xRR, остаток в трейле)
+- Кулдаун, лимиты убытка и числа сделок
+
+### Запуск
+
+```bash
+scalpbot\start.bat        # Windows
+python -m scalpbot.main    # напрямую
+```
+
+---
+
+## rascor — MEXC x Binance Decorrelation Arb (legacy)
+
+Следит за top-of-book Binance Futures и MEXC Futures для одной монеты и торгует задержку между ними. См. `rascor/` для деталей.
+
+---
+
+## Структура
+
+```
+.
+├── scalpbot/               # Binance breakout scalper (основной)
+│   ├── strategy/           # 20+ модулей стратегии
+│   ├── feeds/              # WebSocket потоки
+│   ├── exchange/           # Binance клиент + paper engine
+│   ├── orderbook/          # L2 стакан
+│   ├── orderflow/          # Дельта + ликвидность
+│   ├── gui/                # PyQt6 интерфейс
+│   └── main.py             # Точка входа
+├── rascor/                 # MEXC арб-бот (legacy)
+├── tests/
+├── worker/                 # Cloudflare Worker
+├── .gitignore
+└── README.md
+```
 
 ## Требования
 
-- **Windows 10 / 11**
-- **Python 3.11 или новее** — поставь из https://www.python.org/downloads/
-  (при установке обязательно поставь галочку **"Add python.exe to PATH"**).
+- Python 3.11+
+- Аккаунт Binance Futures (paper mode включён по умолчанию)
+- Windows 10/11
 
-## Установка (один раз)
+## Лицензия
 
-1. Распакуй `rascor.tar.gz` в любую папку (например `C:\rascor`).
-2. Открой эту папку в Проводнике.
-3. Двойной клик по **`install.bat`**.
-4. Дождись `=== DONE ===` и закрой окно (Enter).
-
-Скрипт создаст локальную папку `.venv` и поставит туда все библиотеки
-(PyQt6, websockets, curl_cffi, qasync и т.д.).
-
-## Запуск
-
-Двойной клик по **`start.bat`**.
-
-Откроется окно бота (как на оригинальном скриншоте).
-
-## Получение UID для реальной торговли
-
-> **Paper mode включён по умолчанию.** Реальные ордера не уйдут, пока ты сам
-> не снимешь эту галку и не вставишь UID.
-
-1. Залогинься на https://www.mexc.com (или https://futures.mexc.com).
-2. Нажми **F12** → вкладка **Application** → слева раздел **Cookies** → выбери `https://www.mexc.com`.
-3. Найди cookie с именем **`u_id`**, скопируй его значение (строка начинается с `WEB...`).
-4. Вставь это значение в поле **UID** в боте.
-
-Токен живёт несколько часов, потом MEXC его сбрасывает — в этом случае повтори
-шаги выше и обнови UID в боте.
-
-## Параметры (как на скрине v1.0.10)
-
-| Поле | Что делает |
-| --- | --- |
-| **UID** | u_id из cookie mexc.com (WEB-токен). |
-| **Symbol** | Символ MEXC через подчёркивание, например `UNI_USDT`, `DOGE_USDT`. |
-| **Volume (USDT margin)** | Маржа в USDT на сделку. Размер позиции = `Volume × Leverage`. |
-| **Leverage** | Плечо. |
-| **Вход от (%)** | Минимальный знаковый разрыв `(binance_mid − mexc_mid) / mexc_mid · 100` для входа. |
-| **Выход: откат Binance (тиков)** | TP: на сколько тиков Binance должен откатиться от своего экстремума после входа, чтобы закрыть позицию. |
-| **Макс. разрыв (%, 0=off)** | Фильтр аномалий — не входим если разрыв больше этого. `0` = выключено. |
-| **Стоп-лосс (тиков)** | SL: количество тиков невыгодного движения MEXC от входа, после которого закрываем. |
-| **Cooldown (sec)** | Пауза после каждого закрытия. |
-| **Max loss (USDT, 0 = off)** | Прекратить входы после убытка ≥ этого значения. |
-| **Max trades (0 = off)** | Прекратить входы после N сделок. |
-| **Order type** | `IOC-LIMIT` (по умолчанию), `LIMIT`, `POST-ONLY`, `FOK`, `MARKET`. |
-| **Open type** | `ISOLATED` (по умолчанию) или `CROSS`. |
-| **Paper mode** | Если включено — реальные ордера не отправляются (симуляция). |
-| **Use Proxy** + хост/порт/юзер/пасс | HTTP-прокси для запросов к MEXC. |
-
-## Дисклеймер
-
-Бот ходит в MEXC через web-сессионный cookie, что **нарушает ToS MEXC**.
-Использование на свой страх и риск. Аккаунт может быть забанен.
+Только для личного использования. Без гарантий.
